@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# Never ship secrets or local state into the build context
-.env
-.env.*
-!.env.example
+# Never ship secrets or local state into the build context (any directory depth)
+**/.env
+**/.env.*
+!**/.env.example
 
 # Local dependencies and build output (rebuilt inside the image)
 node_modules

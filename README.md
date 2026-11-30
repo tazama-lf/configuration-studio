@@ -184,8 +184,7 @@ image serves every environment.
 
 Certificates are never baked into images. Serve plain HTTP inside the network
 and terminate TLS at your deployment's proxy (nginx, Traefik, Kubernetes
-ingress) in front of both services. Set `TRUST_PROXY` on the backend so
-client IPs and rate limiting see the real requester behind the proxy.
+ingress) in front of both services.
 
 ## Key Dependencies
 
