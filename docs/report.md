@@ -37,7 +37,7 @@ Not present in any of 34 rows:
 |----------------------|------|--------|--------|
 | `id`,`cfg`,`desc`    | REQ  | emitted (id/cfg gated on non-empty) | OK |
 | `tenantId`           | REQ  | emitted only if truthy — risk if unset | LOW-RISK |
-| `creDtTm`, `updDtTm` | REQ  | server-injected on save ([config-proxy.service.ts:159-172](../backend/src/config/config-proxy.service.ts#L159-L172)) | OK |
+| `creDtTm`, `updDtTm` | REQ  | `creDtTm` server-injected on create; `updDtTm` added by admin-service on every save ([config-proxy.service.ts](../backend/src/config/config-proxy.service.ts)) | OK |
 | `config.parameters`  | REQ-ish (33/34) | always emitted | OK |
 | `config.exitConditions` | REQ | always emitted | OK |
 | `config.bands`       | conditional | emitted when `configType='bands'` | OK |
@@ -66,7 +66,7 @@ Not present in any of 31 rows:
 
 ### Typology — config-studio diffs
 
-Studio emits ([TypologyConfigEditor.tsx:130-144](../frontend/src/features/config/components/TypologyConfigEditor.tsx#L130-L144)):
+Studio emits ([TypologyConfigEditor.tsx](../frontend/src/features/config/components/TypologyConfigEditor.tsx)):
 ```
 desc, id, cfg, tenantId, workflow{alertThreshold, interdictionThreshold, flowProcessor}, rules, expression
 ```
@@ -75,7 +75,7 @@ desc, id, cfg, tenantId, workflow{alertThreshold, interdictionThreshold, flowPro
 |----------------------------------|------|--------|------|
 | `id`,`cfg`,`desc`,`tenantId`     | REQ  | emitted | OK |
 | `creDtTm`                        | REQ  | server-injected | OK |
-| `updDtTm`                        | never | server-injected on create only; admin-service stamps it on every write | **OK — no longer injected on update** |
+| `updDtTm`                        | never | added by admin-service on every write | **OK — not sent by the Studio** |
 | `workflow.alertThreshold`        | REQ  | emitted | OK |
 | `workflow.interdictionThreshold` | OPT (8/31) | always emitted | **EXTRA when unset** |
 | `workflow.flowProcessor`         | never | always emitted (`""`) | **EXTRA in studio** |
@@ -83,7 +83,7 @@ desc, id, cfg, tenantId, workflow{alertThreshold, interdictionThreshold, flowPro
 | `expression[]`                   | REQ  | emitted | OK |
 
 **Typology verdict: additive diffs only.** Studio output is a superset. Two real diffs:
-1. ~~`updDtTm` written to typology (DB never has it there)~~ — **done**: no longer injected on update (create still stamps it; admin-service also stamps it on every write)
+1. ~~`updDtTm` written to typology (DB never has it there)~~ — **resolved**: the Studio no longer sends `updDtTm`; admin-service adds it on every write
 2. `workflow.flowProcessor: ""` always present (DB never has it)
 3. `workflow.interdictionThreshold` always present even when 0/unset (DB has it in only 8/31)
 
@@ -104,7 +104,7 @@ Not present in either row:
 
 ### Network map — config-studio diffs
 
-Studio emits ([NetworkMapConfigEditor.tsx:115-122](../frontend/src/features/config/components/NetworkMapConfigEditor.tsx#L115-L122)):
+Studio emits ([NetworkMapConfigEditor.tsx](../frontend/src/features/config/components/NetworkMapConfigEditor.tsx)):
 ```
 cfg, active, messages, tenantId
 ```
@@ -114,7 +114,7 @@ cfg, active, messages, tenantId
 | `cfg`, `active`, `tenantId`               | REQ  | emitted | OK |
 | `name`                                    | n/a  | not emitted | **OK — `name` is not part of the NetworkMap schema, so it was removed** |
 | `creDtTm`                                 | REQ  | server-injected | OK |
-| `updDtTm`                                 | never | server-injected on create only; admin-service stamps it on every write | **OK — no longer injected on update** |
+| `updDtTm`                                 | never | added by admin-service on every write | **OK — not sent by the Studio** |
 | `messages[].{id,cfg,txTp}`                | REQ  | emitted | OK |
 | `messages[].typologies[].{id,cfg,rules}`  | REQ  | emitted | OK |
 | `messages[].typologies[].tenantId`        | never | not emitted | **OK — removed; per-typology `tenantId` is not part of the schema** |
@@ -122,7 +122,7 @@ cfg, active, messages, tenantId
 
 **Network map verdict: additive diffs only.**
 1. ~~**Missing `name`**~~ — **resolved by removal**: `name` is not a field of the Tazama `NetworkMap` schema (not in admin-service dev/main nor frms-coe-lib), and admin-service strips it on write, so the Studio no longer emits it (the backend still accepts and forwards unknown fields, but admin-service strips them on write)
-2. `updDtTm` — the Studio no longer injects it on **update** for network_map/typology (only `rule` gets it on update; `create` still stamps it for every table so the payload has it). Note admin-service's own repositories also stamp `updDtTm` for network_map/typology, so the stored record carries it regardless — this change only stops the Studio sending a redundant copy.
+2. `updDtTm` — the Studio no longer sends it on create or update for any table; admin-service's own repositories stamp it on every write, so the stored record still carries a fresh value regardless — this only stops the Studio sending a redundant copy.
 3. Per-typology `tenantId` written (DB never has it there) — fixed in config-studio (no longer emitted)
 
 ---
@@ -131,12 +131,12 @@ cfg, active, messages, tenantId
 
 - **Rules:** compatible.
 - **Typologies:** superset — extra fields don't break the DB but output isn't identical.
-- **Network maps:** `name` is not a `NetworkMap` field (admin-service strips it and the canonical interface omits it), so it was removed from the Studio. Remaining diffs (`updDtTm`, per-typology `tenantId`) are handled in config-studio.
+- **Network maps:** `name` is not a `NetworkMap` field (admin-service strips it and the canonical interface omits it), so it was removed from the Studio. The only remaining diff is per-typology `tenantId`, handled in config-studio.
 
 ## Required fixes to match DB shape
 
 1. ~~**Add `name` to the network map editor**~~ — **removed instead**: `name` is not part of the `NetworkMap` schema, so the Studio no longer emits it.
-2. ~~**Stop injecting `updDtTm` for typology and network_map**~~ — **done**: the Studio no longer injects it on update for typology/network_map (only `rule` gets it on update; `create` still stamps it for every table). admin-service itself also stamps `updDtTm` for typology/network_map, so the stored record carries it regardless.
+2. ~~**Stop injecting `updDtTm`**~~ — **done**: the Studio no longer sends `updDtTm` on create or update; admin-service stamps it on every write.
 3. ~~**Remove per-typology `tenantId`**~~ — **done**: the Studio no longer emits it.
-4. **Omit `flowProcessor` from typology `workflow`** when empty ([TypologyConfigEditor.tsx:136-140](../frontend/src/features/config/components/TypologyConfigEditor.tsx#L136-L140)) — or drop the field entirely if there's no plan to use it.
+4. **Omit `flowProcessor` from typology `workflow`** when empty ([TypologyConfigEditor.tsx](../frontend/src/features/config/components/TypologyConfigEditor.tsx)) — or drop the field entirely if there's no plan to use it.
 5. **Omit `workflow.interdictionThreshold`** when 0/unset (same lines) — DB only has it in 26% of typologies.
