@@ -176,9 +176,10 @@ enter the build context.
 
 The SPA is served by **pinned `serve@14.2.2`** with security headers
 (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options,
-Referrer-Policy) configured in `frontend/serve.json`. `runtime-config.js` is
-generated at container start from the `VITE_*` environment variables — one
-image serves every environment.
+Referrer-Policy). Both the header config (`/app/serve.json`) and
+`runtime-config.js` are generated at container startup by
+`frontend/docker-entrypoint.sh` from the `VITE_*` environment variables — edit
+that entrypoint to change the headers, and one image serves every environment.
 
 ### HTTPS
 
