@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Shell scripts must keep LF endings so container entrypoints run. Without this,
+# a checkout with core.autocrlf=true (Git for Windows default) rewrites them to
+# CRLF and the container fails with "exec /docker-entrypoint.sh: no such file or
+# directory" (the shebang line is misread).
+*.sh text eol=lf
