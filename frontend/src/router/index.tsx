@@ -6,6 +6,7 @@ import Dashboard from '../features/dashboard/Dashboard';
 import { ROUTES } from '../shared/config/routes.config';
 import { setupFetch401Interceptor } from '../utils/common/interceptor';
 import Loader from '../shared/components/ui/Loader';
+import ErrorBoundary from '../shared/components/ui/ErrorBoundary';
 
 // Code-split the config pages (issue #46): each page becomes its own chunk
 // so the initial login/dashboard bundle stays small.
@@ -61,25 +62,31 @@ export const AppRoutes: React.FC = () => {
         <Route
           path={ROUTES.NETWORK_MAP}
           element={
-            <Suspense fallback={<Loader />}>
-              <NetworkMapPage />
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<Loader />}>
+                <NetworkMapPage />
+              </Suspense>
+            </ErrorBoundary>
           }
         />
         <Route
           path={ROUTES.RULE}
           element={
-            <Suspense fallback={<Loader />}>
-              <RulePage />
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<Loader />}>
+                <RulePage />
+              </Suspense>
+            </ErrorBoundary>
           }
         />
         <Route
           path={ROUTES.TYPOLOGY}
           element={
-            <Suspense fallback={<Loader />}>
-              <TypologyPage />
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<Loader />}>
+                <TypologyPage />
+              </Suspense>
+            </ErrorBoundary>
           }
         />
       </Route>
