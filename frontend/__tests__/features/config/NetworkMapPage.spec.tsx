@@ -94,7 +94,13 @@ describe("NetworkMapPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUser = { id: "1", username: "test", tenantId: "default" };
-    mockList.mockResolvedValue({ data: testData, meta: { total: 2, limit: 20, offset: 0 } });
+    // Filter-aware: the active-map pre-check calls list with filters[active]=true
+    // and must receive only the active records, like the real backend does.
+    mockList.mockImplementation((_table, params) => {
+      const filtered = params.filters?.active === "true";
+      const data = filtered ? testData.filter((r) => r.active) : testData;
+      return Promise.resolve({ data, meta: { total: data.length, limit: 20, offset: 0 } });
+    });
     mockCreate.mockResolvedValue({});
     mockUpdate.mockResolvedValue({});
     mockDelete.mockResolvedValue({});
@@ -446,6 +452,87 @@ describe("NetworkMapPage", () => {
     await waitFor(() => expect(screen.getByTestId("row-1")).toBeInTheDocument());
     clickAction("Activate");
     await waitFor(() => expect(mockShowError).toHaveBeenCalled());
+  });
+
+  it("blocks an active save when the already-active map is on another page", async () => {
+    // Review follow-up: the same cross-page guarantee must hold for the
+    // save path, not just the row-level Activate action.
+    mockList.mockImplementation((_table, params) => {
+      const filtered = params.filters?.active === "true";
+      const data = filtered
+        ? [{ cfg: "1.0.0", active: true, messages: "[]", tenantId: "default" }]
+        : [{ cfg: "2.0.0", active: false, messages: "[]", tenantId: "default" }];
+      return Promise.resolve({ data, meta: { total: data.length, limit: 20, offset: 0 } });
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("row-0")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Create New"));
+    await waitFor(() => expect(screen.getByText("Create")).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Config Version"), { target: { value: "9.9.9" } });
+    const switchEl = screen.getByTestId("mui-switch");
+    const propKeys = Object.keys(switchEl).filter((k) => k.startsWith("__reactProps"));
+    const props = (switchEl as any)[propKeys[0]];
+    act(() => {
+      props.onChange({ target: { checked: true } });
+    });
+    fireEvent.click(screen.getByText("Create"));
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith(
+        "Validation error",
+        "Network map 1.0.0 is already active. Deactivate it first.",
+      ),
+    );
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("lets the save proceed when the active-map lookup fails", async () => {
+    // Review follow-up: findActiveMap swallows lookup failures - the save
+    // continues so the create call surfaces the real error itself.
+    mockList.mockImplementation((_table, params) => {
+      if (params.filters?.active === "true") {
+        return Promise.reject(new Error("lookup failed"));
+      }
+      return Promise.resolve({
+        data: [{ cfg: "2.0.0", active: false, messages: "[]", tenantId: "default" }],
+        meta: { total: 1, limit: 20, offset: 0 },
+      });
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("row-0")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Create New"));
+    await waitFor(() => expect(screen.getByText("Create")).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Config Version"), { target: { value: "9.9.9" } });
+    const switchEl = screen.getByTestId("mui-switch");
+    const propKeys = Object.keys(switchEl).filter((k) => k.startsWith("__reactProps"));
+    const props = (switchEl as any)[propKeys[0]];
+    act(() => {
+      props.onChange({ target: { checked: true } });
+    });
+    fireEvent.click(screen.getByText("Create"));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+  });
+
+  it("shows the friendly error when the already-active map is on another page", async () => {
+    // Issue #37: the visible page holds only the inactive 2.0.0 row; the
+    // active 1.0.0 map lives on another page, so the old current-page check
+    // missed it and activation surfaced a raw DB constraint error.
+    mockList.mockImplementation((_table, params) => {
+      const filtered = params.filters?.active === "true";
+      const data = filtered
+        ? [{ cfg: "1.0.0", active: true, messages: "[]", tenantId: "default" }]
+        : [{ cfg: "2.0.0", active: false, messages: "[]", tenantId: "default" }];
+      return Promise.resolve({ data, meta: { total: data.length, limit: 20, offset: 0 } });
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("row-0")).toBeInTheDocument());
+    clickAction("Activate");
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith(
+        "Failed to activate network map",
+        "Network map 1.0.0 is already active. Deactivate it first.",
+      ),
+    );
+    expect(mockActivate).not.toHaveBeenCalled();
   });
 
   it("shows error when activate fails", async () => {
