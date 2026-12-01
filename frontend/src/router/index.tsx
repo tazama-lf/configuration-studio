@@ -62,7 +62,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path={ROUTES.NETWORK_MAP}
           element={
-            <ErrorBoundary>
+            <ErrorBoundary key={ROUTES.NETWORK_MAP}>
               <Suspense fallback={<Loader />}>
                 <NetworkMapPage />
               </Suspense>
@@ -72,7 +72,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path={ROUTES.RULE}
           element={
-            <ErrorBoundary>
+            <ErrorBoundary key={ROUTES.RULE}>
               <Suspense fallback={<Loader />}>
                 <RulePage />
               </Suspense>
@@ -82,7 +82,7 @@ export const AppRoutes: React.FC = () => {
         <Route
           path={ROUTES.TYPOLOGY}
           element={
-            <ErrorBoundary>
+            <ErrorBoundary key={ROUTES.TYPOLOGY}>
               <Suspense fallback={<Loader />}>
                 <TypologyPage />
               </Suspense>
