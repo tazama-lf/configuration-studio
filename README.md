@@ -5,7 +5,7 @@ A web application for managing Tazama configuration tables (`network_map`, `rule
 ## Architecture
 
 - **backend/** — NestJS 11 thin proxy (port 3015). Forwards auth to `auth-service` and data to `admin-service`.
-- **frontend/** — Vite 7 + React 18 + TypeScript SPA (port 5176). MUI 7 + Ant Design 5 + Tailwind CSS 4.
+- **frontend/** — Vite 7 + React 18 + TypeScript SPA (port 5176). MUI 7 + Tailwind CSS 4.
 
 ### Backend Structure
 
@@ -176,16 +176,16 @@ enter the build context.
 
 The SPA is served by **pinned `serve@14.2.2`** with security headers
 (Content-Security-Policy, X-Frame-Options, X-Content-Type-Options,
-Referrer-Policy) configured in `frontend/serve.json`. `runtime-config.js` is
-generated at container start from the `VITE_*` environment variables — one
-image serves every environment.
+Referrer-Policy). Both the header config (`/app/serve.json`) and
+`runtime-config.js` are generated at container startup by
+`frontend/docker-entrypoint.sh` from the `VITE_*` environment variables — edit
+that entrypoint to change the headers, and one image serves every environment.
 
 ### HTTPS
 
 Certificates are never baked into images. Serve plain HTTP inside the network
 and terminate TLS at your deployment's proxy (nginx, Traefik, Kubernetes
-ingress) in front of both services. Set `TRUST_PROXY` on the backend so
-client IPs and rate limiting see the real requester behind the proxy.
+ingress) in front of both services.
 
 ## Key Dependencies
 
@@ -198,7 +198,7 @@ client IPs and rate limiting see the real requester behind the proxy.
 ### Frontend
 
 - React 18, React Router 7, Vite 7
-- MUI 7 (`@mui/material`, `@mui/x-data-grid`), Ant Design 5
+- MUI 7 (`@mui/material`, `@mui/x-data-grid`)
 - Tailwind CSS 4, `react-hook-form` + `yup`, `lucide-react`, `react-icons`
 
 ## Test Coverage

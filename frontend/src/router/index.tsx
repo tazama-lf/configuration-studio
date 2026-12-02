@@ -10,15 +10,9 @@ import ErrorBoundary from '../shared/components/ui/ErrorBoundary';
 
 // Code-split the config pages (issue #46): each page becomes its own chunk
 // so the initial login/dashboard bundle stays small.
-const NetworkMapPage = lazy(() =>
-  import('../features/config/pages/NetworkMapPage').then((m) => ({ default: m.default })),
-);
-const RulePage = lazy(() =>
-  import('../features/config/pages/RulePage').then((m) => ({ default: m.default })),
-);
-const TypologyPage = lazy(() =>
-  import('../features/config/pages/TypologyPage').then((m) => ({ default: m.default })),
-);
+const NetworkMapPage = lazy(() => import('../features/config/pages/NetworkMapPage'));
+const RulePage = lazy(() => import('../features/config/pages/RulePage'));
+const TypologyPage = lazy(() => import('../features/config/pages/TypologyPage'));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated } = useAuth();

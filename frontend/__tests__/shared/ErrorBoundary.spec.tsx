@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import ErrorBoundary from "@/shared/components/ui/ErrorBoundary";
 
 const Bomb = () => {
@@ -45,5 +45,18 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
     expect(screen.getByTestId("fallback")).toBeInTheDocument();
+  });
+
+  it("renders a working Reload button that invokes the reload handler", () => {
+    render(
+      <ErrorBoundary>
+        <Bomb />
+      </ErrorBoundary>,
+    );
+    const reloadBtn = screen.getByRole("button", { name: /reload/i });
+    expect(reloadBtn).toBeInTheDocument();
+    // jsdom cannot actually navigate, but the click must run handleReload()
+    // (which calls window.location.reload()) without throwing.
+    expect(() => fireEvent.click(reloadBtn)).not.toThrow();
   });
 });

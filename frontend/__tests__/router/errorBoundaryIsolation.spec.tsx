@@ -69,4 +69,14 @@ describe("AppRoutes error boundary isolation", () => {
     expect(await screen.findByTestId("rule")).toBeInTheDocument();
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
   });
+
+  it("renders the typology route (invokes its lazy chunk factory)", async () => {
+    render(
+      <MemoryRouter initialEntries={["/typology"]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("typology")).toBeInTheDocument();
+  });
 });
