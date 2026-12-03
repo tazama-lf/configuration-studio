@@ -5,7 +5,7 @@ A web application for managing Tazama configuration tables (`network_map`, `rule
 ## Architecture
 
 - **backend/** — NestJS 11 thin proxy (port 3015). Forwards auth to `auth-service` and data to `admin-service`.
-- **frontend/** — Vite 7 + React 18 + TypeScript SPA (port 5176). MUI 7 + Ant Design 5 + Tailwind CSS 4.
+- **frontend/** — Vite 7 + React 18 + TypeScript SPA (port 5176). MUI 7 + Tailwind CSS 4.
 
 ### Backend Structure
 
@@ -167,6 +167,28 @@ DELETE /v1/admin/configuration/{table}/{id}/{cfg}
 | `VITE_APP_ENV`       | App environment                          | `development`           |
 | `VITE_ALLOWED_HOSTS` | Comma-separated allowed hosts (or `all`) | _(none)_                |
 
+## Deployment (Docker)
+
+Both images include a `HEALTHCHECK` and report healthy once their service is up
+(backend: `GET /health`; frontend: the SPA shell). Both apps have a
+`.dockerignore` so secrets (`.env`), `node_modules` and test artifacts never
+enter the build context.
+
+### Frontend container
+
+The SPA is served by **pinned `serve@14.2.2`** with security headers
+(Content-Security-Policy, X-Frame-Options, X-Content-Type-Options,
+Referrer-Policy). Both the header config (`/app/serve.json`) and
+`runtime-config.js` are generated at container startup by
+`frontend/docker-entrypoint.sh` from the `VITE_*` environment variables — edit
+that entrypoint to change the headers, and one image serves every environment.
+
+### HTTPS
+
+Certificates are never baked into images. Serve plain HTTP inside the network
+and terminate TLS at your deployment's proxy (nginx, Traefik, Kubernetes
+ingress) in front of both services.
+
 ## Key Dependencies
 
 ### Backend
@@ -178,7 +200,7 @@ DELETE /v1/admin/configuration/{table}/{id}/{cfg}
 ### Frontend
 
 - React 18, React Router 7, Vite 7
-- MUI 7 (`@mui/material`, `@mui/x-data-grid`), Ant Design 5
+- MUI 7 (`@mui/material`, `@mui/x-data-grid`)
 - Tailwind CSS 4, `react-hook-form` + `yup`, `lucide-react`, `react-icons`
 
 ## Test Coverage
