@@ -15,7 +15,7 @@ This guide explains how to create and manage configuration records used by Confi
 - `tenantId` is injected from the frontend authentication context and must match your tenant.
 - `id` for new records is automatically prefixed in the UI for rules and typologies with the tenant prefix shown in the form (e.g. `tenant-001-` or `tenant-xxx-typology-`).
 - `cfg` is the configuration version (e.g. `1.0.0`, `999@1.0.0` in examples). For network map the primary key is `cfg` only.
-- `creDtTm` and `updDtTm` are injected by the backend on create/update.
+- `creDtTm` is added by the backend on create and preserved on update — it is never taken from the form. `updDtTm` is added by admin-service on every create and update.
 
 ---
 
@@ -47,7 +47,7 @@ Equivalent API (POST /config/rule)
 }
 }
 
-Response: 201 Created with stored object (backend will add `creDtTm`/`updDtTm`).
+Response: 201 Created with stored object (backend adds `creDtTm`; admin-service adds `updDtTm`).
 
 Validation tips
 
@@ -190,10 +190,3 @@ curl -X POST "${API_BASE_URL}/config/rule" \
  -d '@rule.json'
 
 - When editing typologies, ensure rule `id@cfg` strings match existing rule records (the UI dropdown helps).
-
----
-
-If you want, I can:
-
-- Add copy-paste `curl` commands for each example with placeholders.
-- Run a quick smoke test against the services on your machine (you provided SSH and docker info) — I would need you to confirm and provide the auth token or run commands from your side.

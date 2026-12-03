@@ -232,6 +232,19 @@ describe("RulePage", () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
   });
 
+  it("blocks the save and warns when the session has no tenant", async () => {
+    mockUser = { id: "1", username: "test", tenantId: undefined };
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("row-0")).toBeInTheDocument());
+    clickAction("Edit");
+    await waitFor(() => expect(screen.getByText("Save")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith("Validation error", expect.stringContaining("no tenant context")),
+    );
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it("shows error when update fails", async () => {
     mockUpdate.mockRejectedValue(new Error("Update failed"));
     renderPage();

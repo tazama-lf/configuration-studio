@@ -3,15 +3,20 @@ import * as dotenv from 'dotenv';
 dotenv.config({ path: '.env' });
 
 import { NestFactory } from '@nestjs/core';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import fastifyHelmet from '@fastify/helmet';
 import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import helmet from 'helmet';
-import { isProductionEnv, parseCorsOrigins } from './config/runtime-config';
+import { isProductionEnv, parseCorsOrigins, parseTrustProxy } from './config/runtime-config';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  // Fastify reads `trust proxy` once at construction (unlike Express, where it
+  // is set at runtime), so resolve TRUST_PROXY before creating the adapter.
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  const adapter = new FastifyAdapter({ trustProxy });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   const configService = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
 
@@ -26,32 +31,30 @@ async function bootstrap(): Promise<void> {
   const corsOrigins = parseCorsOrigins(configService.get<string>('CORS_ORIGINS'));
 
   /**
-   * Security headers. Full helmet in production; in development the CSP is
-   * relaxed so the Swagger UI (which loads its assets from a CDN) still
-   * renders, and Swagger is only mounted outside production anyway.
+   * Security headers. Full helmet (incl. its default CSP) in production; in
+   * development the CSP is relaxed so the Swagger UI (which loads its assets
+   * from a CDN) still renders, and Swagger is only mounted outside production
+   * anyway. On Fastify, helmet is registered as an instance plugin.
    */
-  app.use(helmet());
-  if (!isProduction) {
-    app.use(
-      helmet.contentSecurityPolicy({
-        directives: {
-          defaultSrc: [`'self'`, 'cdn.jsdelivr.net'],
-          scriptSrc: [`'self'`, `'unsafe-inline'`, 'cdn.jsdelivr.net'],
-          styleSrc: [`'self'`, `'unsafe-inline'`, 'cdn.jsdelivr.net'],
-          imgSrc: [`'self'`, 'data:'],
-          // Helmet defaults this on; Safari honours it even for
-          // http://localhost and then refuses to load Swagger's assets, so
-          // drop it outside production where Swagger is served over http.
-          upgradeInsecureRequests: null,
+  await app.register(
+    fastifyHelmet,
+    isProduction
+      ? {}
+      : {
+          contentSecurityPolicy: {
+            directives: {
+              defaultSrc: [`'self'`, 'cdn.jsdelivr.net'],
+              scriptSrc: [`'self'`, `'unsafe-inline'`, 'cdn.jsdelivr.net'],
+              styleSrc: [`'self'`, `'unsafe-inline'`, 'cdn.jsdelivr.net'],
+              imgSrc: [`'self'`, 'data:'],
+              // Helmet defaults this on; Safari honours it even for
+              // http://localhost and then refuses to load Swagger's assets, so
+              // drop it outside production where Swagger is served over http.
+              upgradeInsecureRequests: null,
+            },
+          },
         },
-      }),
-    );
-  }
-  // Never advertise the server framework.
-  const httpAdapter = app.getHttpAdapter().getInstance() as {
-    disable: (name: string) => void;
-  };
-  httpAdapter.disable('x-powered-by');
+  );
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -86,7 +89,8 @@ async function bootstrap(): Promise<void> {
   }
 
   const port = configService.get<number>('PORT') ?? 3015;
-  await app.listen(port);
+  // Bind all interfaces so the service is reachable behind a container/proxy.
+  await app.listen(port, '0.0.0.0');
   logger.log(`Application is running on: http://localhost:${port}`);
 }
 void bootstrap();
