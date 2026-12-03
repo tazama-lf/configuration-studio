@@ -101,6 +101,16 @@ class EnvironmentVariables {
   @IsOptional()
   @IsString()
   TRUST_PROXY?: string;
+
+  /**
+   * Comma-separated proxy addresses (IPs / CIDR / named ranges like `loopback`)
+   * that a numeric TRUST_PROXY hop count applies to. Only these peers may set
+   * `X-Forwarded-For`; any other direct client is not trusted, so it cannot
+   * spoof `request.ip` and dodge the per-IP login limit.
+   */
+  @IsOptional()
+  @IsString()
+  TRUSTED_PROXY?: string;
 }
 
 export const validate = (config: Record<string, unknown>): EnvironmentVariables => {

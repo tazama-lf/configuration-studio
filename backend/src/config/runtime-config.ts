@@ -8,6 +8,8 @@
 /** Matches Fastify's (non-exported) TrustProxyFunction signature. */
 type TrustProxyFunction = (address: string, hop: number) => boolean;
 
+import { BlockList } from 'node:net';
+
 /** Development frontend origin used when CORS_ORIGINS is not configured. */
 export const DEFAULT_DEV_ORIGIN = 'http://localhost:5176';
 
@@ -45,27 +47,74 @@ export const isProductionEnv = (env: string | undefined): boolean => {
  *
  * - unset / blank -> undefined (disabled)
  * - 'true'/'false' (any case) -> boolean
- * - all digits    -> a trust function for that many hops (Fastify 5 no longer
- *                    accepts a bare number — it treats a number as
- *                    "trust nothing" — so the hop count is expressed as a
- *                    trust function, matching Express's hop-count semantics)
+ * - all digits    -> a trust function for that many hops, but ONLY for socket
+ *                    peers inside `trustedHops` (e.g. the compose/private
+ *                    networks). Fastify 5 no longer accepts a bare number — it
+ *                    treats a number as "trust nothing" — so the hop count is
+ *                    expressed as a trust function here.
  * - anything else -> the raw string (an IP, subnet, or comma-separated list)
  *
  * Express required a real boolean for the 'true'/'false' words (passing the
  * string made it throw), so those are mapped explicitly here too.
+ *
+ * SECURITY: a bare hop count trusts the nearest N proxies, but if we trusted
+ * *every* socket peer then a client connecting directly to the backend could
+ * send its own `X-Forwarded-For` and spoof `request.ip` (defeating per-IP rate
+ * limiting). So the hop callback only honours the hop count for peers inside
+ * `trustedHops`; any other direct peer is not trusted and its forwarding
+ * headers are ignored. When `trustedHops` is empty, only the immediate socket
+ * address is used (the safe Fastify numeric default).
  */
-export const parseTrustProxy = (raw: string | undefined): boolean | string | TrustProxyFunction | undefined => {
+export const parseTrustProxy = (
+  raw: string | undefined,
+  trustedHops: readonly string[] = [],
+): boolean | string | TrustProxyFunction | undefined => {
   if (raw === undefined || raw.trim().length === 0) return undefined;
   const value = raw.trim();
   const lower = value.toLowerCase();
   if (lower === 'true') return true;
   if (lower === 'false') return false;
   if (/^\d+$/.test(value)) {
+    // A hop count only disables trust; it never trusts an arbitrary peer. The
+    // trusted proxy address ranges (when configured via TRUSTED_PROXY) gate the
+    // address check, so only hops from a configured proxy are trusted. With no
+    // configured ranges the predicate trusts nothing (socket address only).
+    const hopsAllowed = proxyHopPredicate(trustedHops);
     const hops = Number(value);
-    // Trust the nearest `hops` proxies: hop 0 is the immediate peer, hop 1 the
-    // one behind it, and so on.
-    const trustHop: TrustProxyFunction = (_address, hop) => hop < hops;
+    const trustHop: TrustProxyFunction = (address, hop) => {
+      if (!hopsAllowed(address)) return false; // not a configured proxy peer
+      return hop < hops; // one of the trusted proxy hops
+    };
     return trustHop;
   }
   return value;
+};
+
+/**
+ * Build an address predicate from TRUSTED_PROXY addresses (IPs / CIDR / named
+ * ranges like 'loopback'). Returns a function that is false for every address
+ * when the list is empty, so a bare hop count never trusts an unconfigured
+ * peer. Matching uses Node's built-in `net.BlockList` (no third-party dep);
+ * invalid addresses never match.
+ */
+const proxyHopPredicate = (addresses: readonly string[]): ((address: string) => boolean) => {
+  const entries = addresses.map((a) => a.trim()).filter((a) => a.length > 0);
+  if (entries.length === 0) return () => false;
+  const blockList = new BlockList();
+  for (const entry of entries) {
+    for (const range of entry === 'loopback' ? ['127.0.0.0/8', '::1/128'] : [entry]) {
+      const [addr, prefixStr] = range.split('/');
+      const family = addr.includes(':') ? 'ipv6' : 'ipv4';
+      try {
+        if (prefixStr !== undefined) {
+          blockList.addSubnet(addr, Number(prefixStr), family);
+        } else {
+          blockList.addAddress(addr, family);
+        }
+      } catch {
+        // Ignore a malformed TRUSTED_PROXY entry rather than crash startup.
+      }
+    }
+  }
+  return (address: string) => blockList.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
 };

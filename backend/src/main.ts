@@ -14,7 +14,13 @@ import { isProductionEnv, parseCorsOrigins, parseTrustProxy } from './config/run
 async function bootstrap(): Promise<void> {
   // Fastify reads `trust proxy` once at construction (unlike Express, where it
   // is set at runtime), so resolve TRUST_PROXY before creating the adapter.
-  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  // TRUSTED_PROXY lists the proxy addresses (IPs/CIDR/named ranges) that the
+  // hop count applies to, so a direct client cannot spoof X-Forwarded-For.
+  const trustedProxies = (process.env.TRUSTED_PROXY ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY, trustedProxies);
   const adapter = new FastifyAdapter({ trustProxy });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   const configService = app.get(ConfigService);
@@ -67,6 +73,10 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigins,
     credentials: true,
+    // @fastify/cors defaults to GET,HEAD,POST — a browser would reject the
+    // PUT/DELETE preflights the config CRUD needs. List the methods explicitly
+    // (the adapter passes these straight through without adding any).
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
   /**

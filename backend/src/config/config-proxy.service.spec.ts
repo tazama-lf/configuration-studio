@@ -391,7 +391,8 @@ describe('ConfigProxyService', () => {
 
     it('should still update when the record is confirmed absent (create-style upsert)', async () => {
       // A 404 from admin-service is a confirmed absent record, not a
-      // transient failure - the update proceeds without preservation.
+      // transient failure - the update proceeds and stamps a server-generated
+      // creDtTm (like create) so the upserted row is not stored without one.
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET'
           ? Promise.reject(new HttpException({ message: 'not found', statusCode: 404 }, 404))
@@ -400,6 +401,21 @@ describe('ConfigProxyService', () => {
 
       const result = await service.update('network_map', 'ignored-id', '2.0.0', { messages: [] }, 'token', 'tenant-1');
       expect(result).toEqual({ updated: true });
+      // The PUT carries a server-generated creation timestamp.
+      expect(sentBody().creDtTm).toEqual(expect.any(String));
+      expect(Number.isNaN(Date.parse(sentBody().creDtTm as string))).toBe(false);
+    });
+
+    it('does not forge a creDtTm when an existing record is present but unreadable', async () => {
+      // A 2xx with a non-record body means the row exists but we cannot read
+      // its creDtTm. We must not invent a new creation timestamp (that would
+      // rewrite audit data), and any caller-supplied value is dropped.
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({ updated: true }),
+      );
+
+      await service.update('rule', 'rule-1', '1.0.0', { name: 'x', creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1');
+      expect(sentBody()).not.toHaveProperty('creDtTm');
     });
 
     it('fails closed (surfaces 403) when the preservation read is forbidden', async () => {

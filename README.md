@@ -159,6 +159,7 @@ DELETE /v1/admin/configuration/{table}/{id}/{cfg}
 | `CONFIG_WRITE_CLAIMS`  | Comma-separated claims that authorize write (POST/PUT/PATCH/DELETE) config routes. Empty/unset → no gating. | _(none)_ |
 | `CONFIG_ACTIVATE_CLAIMS` | Comma-separated claims that authorize the network-map activate/deactivate/reload routes (a distinct class from write). If unset, these routes fall back to `CONFIG_WRITE_CLAIMS` so activate is never weaker than write. Unset on both → no gating. | _(falls back to write claims)_ |
 | `TRUST_PROXY`          | Fastify `trust proxy` value so client IPs (and per-IP login rate limiting) reflect the real requester behind a proxy. Prefer a **hop count** (e.g. `1` for a single load balancer) or the proxy's IP/subnet rather than `true`: with `true` the client controls `X-Forwarded-For` and can dodge the per-IP login limit by varying it. Unset → disabled. **Set this behind a load balancer**, otherwise all clients share one login rate-limit bucket. | _(unset)_ |
+| `TRUSTED_PROXY`        | Comma-separated proxy address(es) (IP/CIDR/`loopback`) that a numeric `TRUST_PROXY` hop count applies to. Only these peers may set `X-Forwarded-For`; any other direct client is ignored, so it can't spoof `request.ip`. Recommended whenever `TRUST_PROXY` is a hop count. | _(unset)_ |
 | `LOGIN_RATE_LIMIT`     | Max `/auth/login` attempts per client IP per window. Must be a positive integer. | `5` |
 | `LOGIN_RATE_TTL_MS`    | Login rate-limit window, in milliseconds. Must be a positive integer. | `60000` |
 

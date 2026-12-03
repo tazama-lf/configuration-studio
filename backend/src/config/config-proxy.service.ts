@@ -3,6 +3,14 @@ import { AdminServiceClient } from '../services/admin-service-client.service';
 
 export type ConfigTable = 'network_map' | 'rule' | 'typology';
 
+/**
+ * Outcome of reading a stored record for creDtTm preservation:
+ *   - found      -> a readable record (may or may not carry creDtTm)
+ *   - absent     -> confirmed missing (404), so update acts as a create-style upsert
+ *   - unreadable -> a 2xx response whose body is not a plain record
+ */
+type ExistingRecordResult = { status: 'found'; record: Record<string, unknown> } | { status: 'absent' } | { status: 'unreadable' };
+
 @Injectable()
 export class ConfigProxyService {
   private readonly logger = new Logger(ConfigProxyService.name);
@@ -148,11 +156,13 @@ export class ConfigProxyService {
    * If the preservation read fails (transient admin-service error) we cannot
    * safely send the PUT — it would drop creDtTm (the very #29 data loss) — so
    * the update is rejected with a retryable 503. A 404 is a confirmed-absent
-   * record (create-style upsert) and proceeds normally. Any other 4xx (401
-   * expired session, 403 permission, 400 bad request) surfaces as-is: we never
-   * send a full-replace PUT that would wipe creDtTm. (Every config writer role
-   * is a subset of the readers — editor/approver/exporter/publisher can all GET
-   * what they PUT — so this fail-closed behaviour does not block real writers.)
+   * record (create-style upsert): the PUT proceeds and, like create(), stamps a
+   * server-generated creDtTm so the upserted record carries a creation
+   * timestamp. Any other 4xx (401 expired session, 403 permission, 400 bad
+   * request) surfaces as-is: we never send a full-replace PUT that would wipe
+   * creDtTm. (Every config writer role is a subset of the readers —
+   * editor/approver/exporter/publisher can all GET what they PUT — so this
+   * fail-closed behaviour does not block real writers.)
    */
   private async preserveOmittedFields(
     table: ConfigTable,
@@ -171,19 +181,29 @@ export class ConfigProxyService {
     // caller supplied a value — a supplied value is overwritten (store has one)
     // or dropped (store has none) below, so it can never be forged.
     const existing = await this.fetchExistingRecord(table, id, cfg, token, tenantId);
-    if (existing && existing.creDtTm !== undefined) {
-      body.creDtTm = existing.creDtTm;
-    } else if (body.creDtTm !== undefined) {
-      // The store has no creation timestamp to enforce — a caller-supplied
-      // value would be a forgery, so drop it.
-      delete body.creDtTm;
+    if (existing.status === 'found' && existing.record.creDtTm !== undefined) {
+      body.creDtTm = existing.record.creDtTm;
+    } else if (existing.status === 'absent') {
+      // Confirmed absent (404) -> create-style upsert. Stamp a server-generated
+      // creDtTm exactly as create() does, so the new row is not stored without
+      // a creation timestamp.
+      body.creDtTm = new Date().toISOString();
+    } else {
+      // Record exists (2xx) but its body is unreadable, or it has no stored
+      // creDtTm: do not forge a new creation timestamp, and drop any
+      // caller-supplied value so it cannot be set here.
+      if (body.creDtTm !== undefined) {
+        delete body.creDtTm;
+      }
     }
   }
 
   /**
-   * Read the stored record so update() can preserve creDtTm. Returns:
-   *   - the record object when found
-   *   - undefined when the record is confirmed absent (a 404 → upsert path)
+   * Read the stored record so update() can preserve creDtTm. Returns a status:
+   *   - { status: 'found', record } when the record is readable
+   *   - { status: 'absent' } when it is confirmed missing (a 404 -> upsert)
+   *   - { status: 'unreadable' } when a 2xx body is not a plain record (never
+   *     assign a fresh creDtTm in that case — the row already exists)
    * A transient read failure (5xx / network) throws a retryable 503, and any
    * other 4xx (401/403/400) propagates as-is — in every case the update is
    * aborted rather than sending a PUT that wipes the stored creDtTm.
@@ -194,19 +214,22 @@ export class ConfigProxyService {
     cfg: string,
     token: string,
     tenantId?: string,
-  ): Promise<Record<string, unknown> | undefined> {
+  ): Promise<ExistingRecordResult> {
     try {
       const existing = await this.getById(table, id, cfg, token, tenantId);
-      return this.isPlainRecord(existing) ? existing : undefined;
+      return this.isPlainRecord(existing) ? { status: 'found', record: existing } : { status: 'unreadable' };
     } catch (error) {
       // AdminServiceClient throws HttpException. A 404 is a confirmed-absent
       // record: proceed as a create-style upsert. Any other 4xx (401 expired
       // session, 403 permission, 400 bad request) is the client's real problem
       // and is rethrown as-is so the caller sees it — we do not fall through.
-      if (error instanceof HttpException && error.getStatus() === HttpStatus.NOT_FOUND) {
-        return undefined;
+      // getStatus() returns a plain number; compare against the enum's numeric
+      // value (`.valueOf()`) so both tsc and the enum-comparison lint rule pass.
+      if (error instanceof HttpException && error.getStatus() === HttpStatus.NOT_FOUND.valueOf()) {
+        return { status: 'absent' };
       }
-      if (error instanceof HttpException && error.getStatus() < HttpStatus.INTERNAL_SERVER_ERROR) {
+      // Any other 4xx (below 500) is the caller's problem — surface it unchanged.
+      if (error instanceof HttpException && error.getStatus() < HttpStatus.INTERNAL_SERVER_ERROR.valueOf()) {
         throw error;
       }
       // 5xx / connection failures are transient: reject the update with a

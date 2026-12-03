@@ -66,17 +66,52 @@ describe('parseTrustProxy', () => {
     expect(parseTrustProxy('False')).toBe(false);
   });
 
-  it('maps an all-digits value to a hop-count trust function', () => {
-    const trust = parseTrustProxy('1');
+  it('maps an all-digits value to a hop-count trust function that only trusts configured proxy peers', () => {
+    const trust = parseTrustProxy('1', ['10.0.0.0/8']);
     expect(typeof trust).toBe('function');
     const fn = trust as (address: string, hop: number) => boolean;
-    // One hop: trust the immediate peer (hop 0) but nothing further.
+    // Configured proxy peer, one hop: trust immediate peer (hop 0), not further.
     expect(fn('10.0.0.1', 0)).toBe(true);
     expect(fn('10.0.0.2', 1)).toBe(false);
+  });
 
-    const two = parseTrustProxy('2') as (address: string, hop: number) => boolean;
-    expect(two('10.0.0.1', 1)).toBe(true);
-    expect(two('10.0.0.2', 2)).toBe(false);
+  it('does NOT trust a direct peer outside TRUSTED_PROXY even for a hop count', () => {
+    // The security regression guard: a client connecting directly (e.g.
+    // 203.0.113.5) must not be trusted to set X-Forwarded-For.
+    const fn = parseTrustProxy('1', ['10.0.0.0/8']) as (address: string, hop: number) => boolean;
+    expect(fn('203.0.113.5', 0)).toBe(false);
+    expect(fn('127.0.0.1', 0)).toBe(false);
+  });
+
+  it('trusts nothing for a hop count when no TRUSTED_PROXY addresses are configured', () => {
+    const fn = parseTrustProxy('2') as (address: string, hop: number) => boolean;
+    expect(fn('10.0.0.1', 0)).toBe(false);
+    expect(fn('10.0.0.1', 1)).toBe(false);
+  });
+
+  it('honours hop counts for configured IPv4 and IPv6 proxy ranges', () => {
+    const fn = parseTrustProxy('2', ['10.0.0.0/8', '::1/128']) as (address: string, hop: number) => boolean;
+    expect(fn('10.1.2.3', 1)).toBe(true);
+    expect(fn('::1', 0)).toBe(true);
+    expect(fn('192.168.1.1', 0)).toBe(false);
+  });
+
+  it('accepts a bare IP in TRUSTED_PROXY as a single-host range', () => {
+    const fn = parseTrustProxy('1', ['172.16.5.4']) as (address: string, hop: number) => boolean;
+    expect(fn('172.16.5.4', 0)).toBe(true);
+    expect(fn('172.16.5.5', 0)).toBe(false);
+  });
+
+  it('expands the named loopback range to IPv4 and IPv6 loopback', () => {
+    const fn = parseTrustProxy('1', ['loopback']) as (address: string, hop: number) => boolean;
+    expect(fn('127.0.0.1', 0)).toBe(true);
+    expect(fn('::1', 0)).toBe(true);
+    expect(fn('10.0.0.1', 0)).toBe(false);
+  });
+
+  it('treats an unparseable client address as untrusted', () => {
+    const fn = parseTrustProxy('1', ['10.0.0.0/8']) as (address: string, hop: number) => boolean;
+    expect(fn('not-an-ip', 0)).toBe(false);
   });
 
   it('passes through IP/subnet/list values as the raw trimmed string', () => {
