@@ -29,8 +29,22 @@ RUN --mount=type=secret,id=GH_TOKEN,env=GH_TOKEN \
 
 COPY --from=builder /app/dist ./dist
 
+# Resolves the listener port from the same sources the app uses (container env,
+# then /app/.env, then 3015) so an override never leaves the probe on a stale
+# port.
+COPY docker-healthcheck.sh /docker-healthcheck.sh
+
+RUN chmod +x /docker-healthcheck.sh \
+    && chown node:node /docker-healthcheck.sh
+
 USER node
 
 EXPOSE 3015
+
+# Liveness: /health is the backend's own readiness endpoint. Probe the
+# configured PORT rather than a hard-coded one so an overridden port (via env or
+# a mounted /app/.env) does not report the container unhealthy.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["/docker-healthcheck.sh"]
 
 CMD ["node", "dist/main.js"]
