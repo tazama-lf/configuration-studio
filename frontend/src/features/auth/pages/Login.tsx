@@ -21,7 +21,7 @@ import { MdEmail, MdLock } from "react-icons/md";
 import { useNavigate } from "react-router-dom";
 import * as yup from "yup";
 import { useAuth } from "../contexts/AuthContext";
-import { AuthApiService } from "../services/authApi";
+import { AuthRequestError } from "../services/authApi";
 
 const themeColor = "#51BE99";
 const MAX_EMAIL_LENGTH = 100;
@@ -72,22 +72,27 @@ export const Login: React.FC = () => {
     try {
       const success = await login(data.username, data.password);
       if (success) {
-        const token = localStorage.getItem("authToken");
-        if (token) {
-          const userData = AuthApiService.decodeToken(token);
-          void userData;
-          navigate("/dashboard", { replace: true });
-        } else {
-          navigate("/dashboard", { replace: true });
-        }
+        navigate("/dashboard", { replace: true });
       } else {
         setError("Invalid credentials. Please try again.");
       }
     } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : "";
+      // Rate-limited (or locked) account -> specific message, not the generic
+      // "check your connection" text.
+      if (error instanceof AuthRequestError && error.status === 429) {
+        const msg = error.message;
+        // The constructor's generic fallback ("HTTP error! status: 429") and the
+        // Nest throttler text carry no useful server explanation — show our own.
+        const noServerMessage =
+          !msg || /^HTTP error! status: \d+$/.test(msg) || msg.startsWith("ThrottlerException");
+        setError(noServerMessage ? "Too many attempts. Please try again shortly." : msg);
+        return;
+      }
+      // Classify by HTTP status, not message text: 401/403 are credential
+      // failures, anything else (network/5xx) is a connection failure.
       if (
-        errorMessage.toLowerCase().includes("unauthorized") ||
-        errorMessage.toLowerCase().includes("invalid credentials")
+        error instanceof AuthRequestError &&
+        (error.status === 401 || error.status === 403)
       ) {
         setError("Invalid credentials. Please try again.");
       } else {
