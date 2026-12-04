@@ -111,8 +111,10 @@ const proxyHopPredicate = (addresses: readonly string[]): ((address: string) => 
     if (!parsed) {
       // Validate rather than silently mis-trust: an unknown name (e.g.
       // `uniquelocal`) or a bad prefix (e.g. `10.0.0.0/` -> `/0`) must not
-      // expand into "trust every peer". Skip it with a warning.
-      console.warn(`TRUSTED_PROXY: ignoring unrecognized or invalid entry "${entry}"`);
+      // expand into "trust every peer". Skip it with a warning. Do not log the
+      // value itself (it comes from the environment — avoid clear-text logging
+      // of env-derived data, per CodeQL), so the operator checks their config.
+      console.warn('TRUSTED_PROXY: ignoring an unrecognized or invalid entry (expected an IP, IP/prefix, or "loopback").');
       continue;
     }
     if (parsed.prefix !== undefined) {
