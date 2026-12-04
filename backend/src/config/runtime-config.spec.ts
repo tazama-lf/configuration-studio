@@ -133,6 +133,15 @@ describe('parseTrustProxy', () => {
     expect(fn('10.0.0.1', 0)).toBe(false);
   });
 
+  it('skips a leading-zero IPv4 entry instead of throwing at startup', () => {
+    // BlockList.addAddress() rejects non-canonical forms like 010.0.0.1; the
+    // validator must filter them out (not crash createApp) and keep valid ones.
+    expect(() => parseTrustProxy('1', ['010.0.0.1', '10.0.0.0/8'])).not.toThrow();
+    const fn = parseTrustProxy('1', ['010.0.0.1', '10.0.0.0/8']) as (address: string, hop: number) => boolean;
+    expect(fn('10.1.2.3', 0)).toBe(true); // valid entry retained
+    expect(fn('010.0.0.1', 0)).toBe(false); // invalid entry ignored
+  });
+
   it('ignores an invalid IPv6 entry (malformed group)', () => {
     const fn = parseTrustProxy('1', ['::gg']) as (address: string, hop: number) => boolean;
     expect(fn('::1', 0)).toBe(false);

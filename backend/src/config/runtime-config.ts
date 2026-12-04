@@ -8,7 +8,7 @@
 /** Matches Fastify's (non-exported) TrustProxyFunction signature. */
 type TrustProxyFunction = (address: string, hop: number) => boolean;
 
-import { BlockList } from 'node:net';
+import { BlockList, isIPv4, isIPv6 } from 'node:net';
 
 /** Development frontend origin used when CORS_ORIGINS is not configured. */
 export const DEFAULT_DEV_ORIGIN = 'http://localhost:5176';
@@ -153,16 +153,9 @@ function parseTrustedProxyEntry(entry: string): { address: string; prefix?: numb
 
 /** True when `address` is a syntactically valid IPv4 or IPv6 literal. */
 function isValidIp(address: string, family: 'ipv4' | 'ipv6'): boolean {
-  if (family === 'ipv4') {
-    const parts = address.split('.');
-    return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
-  }
-  // IPv6: a BlockList round-trip validates the structure.
-  try {
-    const probe = new BlockList();
-    probe.addAddress(address, 'ipv6');
-    return address.includes(':');
-  } catch {
-    return false;
-  }
+  // `net.isIPv4`/`net.isIPv6` accept only a canonical literal of that family and
+  // reject the forms `BlockList.addAddress` refuses (e.g. leading-zero IPv4
+  // octets like `010.0.0.1`), so an invalid entry is skipped with a warning
+  // rather than throwing and aborting startup.
+  return family === 'ipv4' ? isIPv4(address) : isIPv6(address);
 }

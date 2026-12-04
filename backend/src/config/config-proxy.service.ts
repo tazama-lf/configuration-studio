@@ -181,20 +181,24 @@ export class ConfigProxyService {
     // caller supplied a value — a supplied value is overwritten (store has one)
     // or dropped (store has none) below, so it can never be forged.
     const existing = await this.fetchExistingRecord(table, id, cfg, token, tenantId);
-    if (existing.status === 'found' && existing.record.creDtTm !== undefined) {
-      body.creDtTm = existing.record.creDtTm;
+    if (existing.status === 'found') {
+      // Copy the stored creation timestamp. A legacy record without one keeps
+      // none (the caller-supplied value is dropped) so it can never be forged.
+      if (existing.record.creDtTm !== undefined) {
+        body.creDtTm = existing.record.creDtTm;
+      } else {
+        delete body.creDtTm;
+      }
     } else if (existing.status === 'absent') {
       // Confirmed absent (404) -> create-style upsert. Stamp a server-generated
       // creDtTm exactly as create() does, so the new row is not stored without
       // a creation timestamp.
       body.creDtTm = new Date().toISOString();
     } else {
-      // Record exists (2xx) but its body is unreadable, or it has no stored
-      // creDtTm: do not forge a new creation timestamp, and drop any
-      // caller-supplied value so it cannot be set here.
-      if (body.creDtTm !== undefined) {
-        delete body.creDtTm;
-      }
+      // The row exists (2xx) but its body is unreadable, so we cannot read its
+      // creDtTm. A full-replace PUT would erase the stored timestamp, so fail
+      // closed with a retryable error instead of sending a PUT that wipes it.
+      throw new ServiceUnavailableException('Could not read the stored record to preserve its creation timestamp. Please retry.');
     }
   }
 
@@ -202,8 +206,9 @@ export class ConfigProxyService {
    * Read the stored record so update() can preserve creDtTm. Returns a status:
    *   - { status: 'found', record } when the record is readable
    *   - { status: 'absent' } when it is confirmed missing (a 404 -> upsert)
-   *   - { status: 'unreadable' } when a 2xx body is not a plain record (never
-   *     assign a fresh creDtTm in that case — the row already exists)
+   *   - { status: 'unreadable' } when a 2xx body is not a plain record; the
+   *     caller rejects the update (503) so a full-replace PUT cannot wipe a
+   *     stored creDtTm it could not read
    * A transient read failure (5xx / network) throws a retryable 503, and any
    * other 4xx (401/403/400) propagates as-is — in every case the update is
    * aborted rather than sending a PUT that wipes the stored creDtTm.

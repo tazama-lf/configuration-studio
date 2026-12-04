@@ -406,16 +406,19 @@ describe('ConfigProxyService', () => {
       expect(Number.isNaN(Date.parse(sentBody().creDtTm as string))).toBe(false);
     });
 
-    it('does not forge a creDtTm when an existing record is present but unreadable', async () => {
-      // A 2xx with a non-record body means the row exists but we cannot read
-      // its creDtTm. We must not invent a new creation timestamp (that would
-      // rewrite audit data), and any caller-supplied value is dropped.
+    it('rejects the update (503) when an existing record is present but unreadable', async () => {
+      // A 2xx with a non-record body means the row exists but its creDtTm is
+      // unreadable. A full-replace PUT would erase the stored creation
+      // timestamp, so the update fails closed (retryable 503) and no PUT is
+      // sent.
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({ updated: true }),
       );
 
-      await service.update('rule', 'rule-1', '1.0.0', { name: 'x', creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1');
-      expect(sentBody()).not.toHaveProperty('creDtTm');
+      await expect(
+        service.update('rule', 'rule-1', '1.0.0', { name: 'x', creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1'),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(putCall()).toBeUndefined();
     });
 
     it('fails closed (surfaces 403) when the preservation read is forbidden', async () => {
@@ -470,14 +473,15 @@ describe('ConfigProxyService', () => {
       expect(sentBody()).not.toHaveProperty('creDtTm');
     });
 
-    it('should ignore a non-object stored record when preserving creDtTm', async () => {
+    it('rejects the update (503) when the stored record is a non-object (unreadable)', async () => {
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({}),
       );
 
-      await service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token');
-
-      expect(sentBody()).not.toHaveProperty('creDtTm');
+      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(putCall()).toBeUndefined();
     });
 
     it('rejects a rule update (503) when the preservation read fails, so creDtTm is not wiped', async () => {
