@@ -10,28 +10,27 @@ export const MAX_PARAM_LENGTH = 1000;
  * the JSON content type therefore fails with 400, which broke delete on every
  * config page.
  *
- * Replace the default JSON parser with a lenient one that treats an empty body
- * as `{}` while still parsing a real body and rejecting malformed JSON with 400.
+ * Replace the default JSON parser with one that treats an empty body as `{}`
+ * but otherwise DELEGATES to Fastify's default parser, so its JSON hardening is
+ * preserved (`__proto__`/`constructor` poisoning protection, prototypeless
+ * parsing, malformed-JSON 400). Re-implementing the parse with `JSON.parse`
+ * would silently drop that protection.
  */
 export function registerEmptyBodyJsonParser(app: FastifyInstance): void {
+  // 'error'/'error' == Fastify's default: reject (not strip) proto/constructor
+  // poisoning payloads.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
   app.removeContentTypeParser('application/json');
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
-    // parseAs:'string' normally yields a string; String() also tolerates a Buffer.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    // parseAs:'string' yields a string; String() also tolerates a Buffer.
     const raw = String(body);
     if (raw.length === 0) {
       done(null, {});
       return;
     }
-    try {
-      done(null, JSON.parse(raw));
-    } catch (error) {
-      const invalid = new Error(`Invalid JSON body: ${(error as Error).message}`) as Error & {
-        statusCode: number;
-        code: string;
-      };
-      invalid.statusCode = 400;
-      invalid.code = 'FST_ERR_CTP_INVALID_JSON_BODY';
-      done(invalid);
-    }
+    // Delegate to Fastify's parser so poisoning protection and the malformed
+    // JSON -> 400 behaviour are inherited. It reports via `done`, so the
+    // (possibly thenable) return value needs no await.
+    void parseJson(request, raw, done);
   });
 }

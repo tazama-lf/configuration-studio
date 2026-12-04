@@ -67,4 +67,28 @@ describe('registerEmptyBodyJsonParser', () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it('rejects a __proto__ poisoning payload and does not pollute Object.prototype', async () => {
+    // Raw string (not JSON.stringify) so __proto__ survives as an own key over
+    // the wire. Delegating to Fastify's default parser must reject it.
+    const res = await app.inject({
+      method: 'POST',
+      url: '/echo',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"__proto__":{"polluted":true}}',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('rejects a constructor.prototype poisoning payload', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/echo',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"constructor":{"prototype":{"polluted2":true}}}',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(({} as Record<string, unknown>).polluted2).toBeUndefined();
+  });
 });
