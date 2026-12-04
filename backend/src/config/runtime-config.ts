@@ -102,19 +102,65 @@ const proxyHopPredicate = (addresses: readonly string[]): ((address: string) => 
   if (entries.length === 0) return () => false;
   const blockList = new BlockList();
   for (const entry of entries) {
-    for (const range of entry === 'loopback' ? ['127.0.0.0/8', '::1/128'] : [entry]) {
-      const [addr, prefixStr] = range.split('/');
-      const family = addr.includes(':') ? 'ipv6' : 'ipv4';
-      try {
-        if (prefixStr !== undefined) {
-          blockList.addSubnet(addr, Number(prefixStr), family);
-        } else {
-          blockList.addAddress(addr, family);
-        }
-      } catch {
-        // Ignore a malformed TRUSTED_PROXY entry rather than crash startup.
-      }
+    if (entry === 'loopback') {
+      blockList.addSubnet('127.0.0.0', 8, 'ipv4');
+      blockList.addSubnet('::1', 128, 'ipv6');
+      continue;
+    }
+    const parsed = parseTrustedProxyEntry(entry);
+    if (!parsed) {
+      // Validate rather than silently mis-trust: an unknown name (e.g.
+      // `uniquelocal`) or a bad prefix (e.g. `10.0.0.0/` -> `/0`) must not
+      // expand into "trust every peer". Skip it with a warning.
+      console.warn(`TRUSTED_PROXY: ignoring unrecognized or invalid entry "${entry}"`);
+      continue;
+    }
+    if (parsed.prefix !== undefined) {
+      blockList.addSubnet(parsed.address, parsed.prefix, parsed.family);
+    } else {
+      blockList.addAddress(parsed.address, parsed.family);
     }
   }
   return (address: string) => blockList.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
 };
+
+/**
+ * Parse one TRUSTED_PROXY entry into an address + optional prefix. Returns
+ * undefined for anything that is not a valid IP or IP/prefix, so bad entries
+ * are skipped instead of being coerced into an over-broad range.
+ *
+ * - `10.0.0.0/8`   -> IPv4 subnet (prefix 0-32)
+ * - `10.0.0.5`     -> IPv4 host
+ * - `::1/128`      -> IPv6 subnet (prefix 0-128)
+ * - `uniquelocal`  -> undefined (named range not supported -> warned)
+ * - `10.0.0.0/`    -> undefined (empty prefix, not coerced to /0)
+ */
+function parseTrustedProxyEntry(entry: string): { address: string; prefix?: number; family: 'ipv4' | 'ipv6' } | undefined {
+  const slash = entry.indexOf('/');
+  const address = slash === -1 ? entry : entry.slice(0, slash);
+  const family: 'ipv4' | 'ipv6' = address.includes(':') ? 'ipv6' : 'ipv4';
+  if (!isValidIp(address, family)) return undefined;
+  if (slash === -1) return { address, family };
+  const prefixStr = entry.slice(slash + 1);
+  if (!/^\d+$/.test(prefixStr)) return undefined; // reject "", "x", etc. (never coerce to /0)
+  const prefix = Number(prefixStr);
+  const maxPrefix = family === 'ipv6' ? 128 : 32;
+  if (prefix > maxPrefix) return undefined;
+  return { address, prefix, family };
+}
+
+/** True when `address` is a syntactically valid IPv4 or IPv6 literal. */
+function isValidIp(address: string, family: 'ipv4' | 'ipv6'): boolean {
+  if (family === 'ipv4') {
+    const parts = address.split('.');
+    return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+  }
+  // IPv6: a BlockList round-trip validates the structure.
+  try {
+    const probe = new BlockList();
+    probe.addAddress(address, 'ipv6');
+    return address.includes(':');
+  } catch {
+    return false;
+  }
+}

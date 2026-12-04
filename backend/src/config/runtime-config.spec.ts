@@ -114,6 +114,36 @@ describe('parseTrustProxy', () => {
     expect(fn('not-an-ip', 0)).toBe(false);
   });
 
+  it('ignores an unknown named range (e.g. uniquelocal) instead of trusting it', () => {
+    const fn = parseTrustProxy('1', ['uniquelocal']) as (address: string, hop: number) => boolean;
+    // Unknown name is skipped -> nothing trusted, so a direct peer cannot spoof.
+    expect(fn('10.0.0.1', 0)).toBe(false);
+    expect(fn('203.0.113.5', 0)).toBe(false);
+  });
+
+  it('rejects a malformed prefix (10.0.0.0/) rather than coercing it to /0', () => {
+    // A bare "/" must not become /0 (which would trust every IPv4 peer).
+    const fn = parseTrustProxy('1', ['10.0.0.0/']) as (address: string, hop: number) => boolean;
+    expect(fn('10.0.0.1', 0)).toBe(false);
+    expect(fn('203.0.113.5', 0)).toBe(false);
+  });
+
+  it('rejects an out-of-range prefix (10.0.0.0/99) for IPv4', () => {
+    const fn = parseTrustProxy('1', ['10.0.0.0/99']) as (address: string, hop: number) => boolean;
+    expect(fn('10.0.0.1', 0)).toBe(false);
+  });
+
+  it('ignores an invalid IPv6 entry (malformed group)', () => {
+    const fn = parseTrustProxy('1', ['::gg']) as (address: string, hop: number) => boolean;
+    expect(fn('::1', 0)).toBe(false);
+  });
+
+  it('still trusts the valid entries when an invalid one is mixed in', () => {
+    const fn = parseTrustProxy('1', ['uniquelocal', '10.0.0.0/8']) as (address: string, hop: number) => boolean;
+    expect(fn('10.1.2.3', 0)).toBe(true);
+    expect(fn('192.168.1.1', 0)).toBe(false);
+  });
+
   it('passes through IP/subnet/list values as the raw trimmed string', () => {
     expect(parseTrustProxy('127.0.0.1')).toBe('127.0.0.1');
     expect(parseTrustProxy(' 10.0.0.0/8 ')).toBe('10.0.0.0/8');

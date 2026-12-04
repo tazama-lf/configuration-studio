@@ -222,6 +222,22 @@ describe('ConfigApiService', () => {
       expect(result).toEqual({ success: true });
     });
 
+    it('does not send a Content-Type header on a body-less DELETE', async () => {
+      // Fastify rejects Content-Type: application/json with an empty body (400),
+      // so delete must omit it while keeping the auth headers.
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true }),
+        text: async () => JSON.stringify({ success: true }),
+      }) as unknown as typeof fetch;
+
+      await configApi.delete('rule', 'testid', '1.0.0');
+      const headers = (global.fetch as jest.Mock).mock.calls[0][1].headers as Record<string, string>;
+      expect(headers['Content-Type']).toBeUndefined();
+      expect(headers.Accept).toBe('application/json');
+    });
+
     it('returns undefined when response json fails', async () => {
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,

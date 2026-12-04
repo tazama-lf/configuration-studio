@@ -185,9 +185,15 @@ export class ConfigApiService {
     const path = table === 'network_map'
       ? `${ConfigApiService.getTablePath(table)}/${encodeURIComponent(cfg)}`
       : `${ConfigApiService.getTablePath(table)}/${encodeURIComponent(id)}/${encodeURIComponent(cfg)}`;
+    // A DELETE has no body. Sending Content-Type: application/json with an
+    // empty body makes Fastify reject the request with 400 ("Body cannot be
+    // empty..."), which broke delete on every config page. Send the auth
+    // headers but drop the JSON content type when there is no body.
+    const headers = { ...ConfigApiService.getAuthHeaders() };
+    delete headers['Content-Type'];
     const response = await fetch(`${this.baseURL}${path}`, {
       method: 'DELETE',
-      headers: ConfigApiService.getAuthHeaders(),
+      headers,
     });
     if (response.status === HTTP_UNAUTHORIZED) {
       localStorage.removeItem('authToken');
