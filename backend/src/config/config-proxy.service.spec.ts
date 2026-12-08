@@ -478,9 +478,18 @@ describe('ConfigProxyService', () => {
         method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({}),
       );
 
-      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(
-        ServiceUnavailableException,
+      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(ServiceUnavailableException);
+      expect(putCall()).toBeUndefined();
+    });
+
+    it('rejects the update (503) when the stored record is an array (unreadable)', async () => {
+      // An array is an object but not a record: it has no creDtTm to preserve,
+      // so a full-replace PUT would erase the stored timestamp.
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.resolve([{ creDtTm: '2020-01-01T00:00:00.000Z' }]) : Promise.resolve({}),
       );
+
+      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(ServiceUnavailableException);
       expect(putCall()).toBeUndefined();
     });
 
