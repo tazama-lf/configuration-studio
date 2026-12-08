@@ -15,6 +15,7 @@ import {
 import { ConfigProxyService, type ConfigTable } from './config-proxy.service';
 import { validateConfigPayload } from './dto/config-payload.validator';
 import { TazamaAuthGuard } from '../auth/tazama-auth.guard';
+import { ConfigClaimsGuard, ActivateAction } from './config-claims.guard';
 import { User } from '../auth/user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 
@@ -26,7 +27,7 @@ const TABLES: Partial<Record<string, ConfigTable>> = {
 };
 
 @Controller('config')
-@UseGuards(TazamaAuthGuard)
+@UseGuards(TazamaAuthGuard, ConfigClaimsGuard)
 export class ConfigController {
   constructor(private readonly configProxyService: ConfigProxyService) {}
 
@@ -147,7 +148,7 @@ export class ConfigController {
    * Activate a network map by cfg
    * POST /config/network-map/:cfg/activate
    */
-  @Post('network-map/:cfg/activate')
+  @ActivateAction('network-map/:cfg/activate')
   @HttpCode(HttpStatus.OK)
   async activate(@Param('cfg') cfg: string, @Body() body: unknown, @User() user: AuthenticatedUser): Promise<unknown> {
     return await this.configProxyService.activate(cfg, body, user.token.tokenString, user.tenantId);
@@ -157,7 +158,7 @@ export class ConfigController {
    * Deactivate a network map by cfg
    * POST /config/network-map/:cfg/deactivate
    */
-  @Post('network-map/:cfg/deactivate')
+  @ActivateAction('network-map/:cfg/deactivate')
   @HttpCode(HttpStatus.OK)
   async deactivate(@Param('cfg') cfg: string, @User() user: AuthenticatedUser): Promise<unknown> {
     return await this.configProxyService.deactivate(cfg, user.token.tokenString, user.tenantId);
@@ -167,7 +168,7 @@ export class ConfigController {
    * Reload the active network map
    * POST /config/network-map/reload
    */
-  @Post('network-map/reload')
+  @ActivateAction('network-map/reload')
   @HttpCode(HttpStatus.OK)
   async reload(@Body() body: unknown, @User() user: AuthenticatedUser): Promise<unknown> {
     return await this.configProxyService.reload(body, user.token.tokenString, user.tenantId);

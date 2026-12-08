@@ -1,5 +1,5 @@
 import type { TazamaToken, ClaimValidationResult } from '@tazama-lf/auth-lib';
-import type { Request } from 'express';
+import type { FastifyRequest } from 'fastify';
 
 export interface AuthenticatedUser {
   token: TazamaToken;
@@ -14,7 +14,10 @@ export interface AuthenticatedUser {
   allowedStatuses?: string[];
 }
 
-export interface AuthenticatedRequest extends Request {
+// The backend now runs on the Fastify adapter, so the request object is a
+// FastifyRequest (express-compatible members like `headers`, `method`, `ip`
+// and `socket` are still present). `user` is populated by TazamaAuthGuard.
+export interface AuthenticatedRequest extends FastifyRequest {
   user: AuthenticatedUser;
 }
 

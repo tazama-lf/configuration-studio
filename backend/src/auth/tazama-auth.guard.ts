@@ -1,4 +1,4 @@
-import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, Logger } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, ForbiddenException, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import * as jwt from 'jsonwebtoken';
 import { validateTokenAndClaims } from '@tazama-lf/auth-lib';
@@ -36,7 +36,10 @@ export class TazamaAuthGuard implements CanActivate {
     const { status, valid, invalid } = this.evaluateClaimResult(requiredClaims, anyClaims, validated, logContext);
 
     if (!status) {
-      throw new UnauthorizedException(`Missing or invalid claims: ${invalid.join(', ')}`);
+      // The token is valid and the user is authenticated — the failure is
+      // authorization, not authentication, so 403 (not 401) is the correct
+      // status per the issue's acceptance criteria.
+      throw new ForbiddenException(`Missing or invalid claims: ${invalid.join(', ')}`);
     }
 
     const decoded = this.extractTokenPayload(token);
@@ -52,7 +55,9 @@ export class TazamaAuthGuard implements CanActivate {
       this.logger.debug('Failed to decode inner token, using outer token');
     }
 
-    const actorEmail = innerDecoded.preferred_username as string | undefined;
+    // The email claim is the user's actual email address; preferred_username
+    // is only a login name and was previously copied into both fields.
+    const actorEmail = (innerDecoded.email as string | undefined) ?? (innerDecoded.preferred_username as string | undefined);
     const actorName = innerDecoded.preferred_username as string | undefined;
 
     const realmAccess = innerDecoded.realm_access as { roles?: string[] } | undefined;

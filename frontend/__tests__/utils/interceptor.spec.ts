@@ -157,5 +157,16 @@ describe('interceptor', () => {
       expect(navigateToLogin).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('cleanup', () => {
+    it('restores the original fetch when the interceptor is torn down', () => {
+      const original = jest.fn() as unknown as typeof fetch;
+      window.fetch = original;
+      const cleanup = setupFetch401Interceptor(navigateToLogin);
+      expect(window.fetch).not.toBe(original);
+      cleanup();
+      expect(window.fetch).toBe(original);
+    });
+  });
 });
 

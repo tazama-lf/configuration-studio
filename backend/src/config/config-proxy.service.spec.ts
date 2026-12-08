@@ -169,7 +169,7 @@ describe('ConfigProxyService', () => {
       const call = mockAdminServiceClient.executeHttpRequest.mock.calls[0];
       const sentBody = call[4] as Record<string, unknown>;
       expect(sentBody).toHaveProperty('creDtTm');
-      expect(sentBody).toHaveProperty('updDtTm');
+      expect(sentBody).not.toHaveProperty('updDtTm');
       expect(sentBody).toHaveProperty('tenantId', 'tenant-1');
     });
 
@@ -227,7 +227,6 @@ describe('ConfigProxyService', () => {
       expect(call?.[1]).toBe('/v1/admin/configuration/rule/rule-1/1.0.0');
       expect(call?.[2]).toBe('token');
       expect(call?.[3]).toBeUndefined();
-      expect(call?.[4]).toHaveProperty('updDtTm');
       expect(call?.[4]).toHaveProperty('tenantId', undefined);
     });
 
@@ -241,14 +240,16 @@ describe('ConfigProxyService', () => {
       expect(call?.[1]).toContain(encodeURIComponent('cfg@2'));
     });
 
-    it('should inject updDtTm on update and not overwrite creDtTm if present', async () => {
+    it('should drop a caller-supplied creDtTm the store cannot confirm (and not send updDtTm)', async () => {
+      // Issue #42: creDtTm always comes from the stored record. Here the
+      // store returns no creDtTm, so the supplied value must be dropped.
       const body: Record<string, unknown> = { name: 'original', creDtTm: '2020-01-01T00:00:00.000Z' };
       mockAdminServiceClient.executeHttpRequest.mockResolvedValue({});
 
       await service.update('rule', 'rule-1', '1.0.0', body, 'token', 'tenant-1');
 
-      expect(sentBody()).toHaveProperty('updDtTm');
-      expect(sentBody().creDtTm).toBe('2020-01-01T00:00:00.000Z');
+      expect(sentBody()).not.toHaveProperty('updDtTm');
+      expect(sentBody()).not.toHaveProperty('creDtTm');
       expect(sentBody()).toHaveProperty('tenantId', 'tenant-1');
     });
 
@@ -261,17 +262,17 @@ describe('ConfigProxyService', () => {
       expect(call?.[4]).toBe('a-string-body');
     });
 
-    it('should inject updDtTm on update when creDtTm missing', async () => {
+    it('should not send updDtTm on update when creDtTm is missing', async () => {
       const body: Record<string, unknown> = { name: 'updated' };
       mockAdminServiceClient.executeHttpRequest.mockResolvedValue({});
 
       await service.update('rule', 'rule-1', '1.0.0', body, 'token');
 
-      expect(sentBody()).toHaveProperty('updDtTm');
+      expect(sentBody()).not.toHaveProperty('updDtTm');
       expect(sentBody()).not.toHaveProperty('creDtTm');
     });
 
-    it('does not inject updDtTm on network_map update (admin-service stamps it)', async () => {
+    it('does not send updDtTm on a network_map update (admin-service stamps it)', async () => {
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.resolve({ cfg: '2.0.0', creDtTm: 'stored' }) : Promise.resolve({}),
       );
@@ -282,7 +283,7 @@ describe('ConfigProxyService', () => {
       expect(sentBody().creDtTm).toBe('stored');
     });
 
-    it('does not inject updDtTm on typology update', async () => {
+    it('does not send updDtTm on a typology update (admin-service stamps it)', async () => {
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.resolve({ id: 't1', creDtTm: 'stored' }) : Promise.resolve({}),
       );
@@ -306,13 +307,16 @@ describe('ConfigProxyService', () => {
       );
     });
 
-    it('should not read the stored record when the caller supplies creDtTm', async () => {
-      mockAdminServiceClient.executeHttpRequest.mockResolvedValue({});
+    it('should replace a caller-supplied creDtTm with the stored record value', async () => {
+      // Issue #42: creDtTm is audit data — a client must never be able to
+      // rewrite it, so even a supplied value is overwritten from the store.
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.resolve({ id: 'rule-1', creDtTm: '2019-01-01T00:00:00.000Z' }) : Promise.resolve({ updated: true }),
+      );
 
       await service.update('rule', 'rule-1', '1.0.0', { creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1');
 
-      const methods = mockAdminServiceClient.executeHttpRequest.mock.calls.map((c) => c[0]);
-      expect(methods).toEqual(['PUT']);
+      expect(sentBody().creDtTm).toBe('2019-01-01T00:00:00.000Z');
     });
 
     it('should preserve creDtTm from the stored record when the caller omits it', async () => {
@@ -329,7 +333,7 @@ describe('ConfigProxyService', () => {
         'tenant-1',
       );
       expect(sentBody().creDtTm).toBe('2020-01-01T00:00:00.000Z');
-      expect(sentBody()).toHaveProperty('updDtTm');
+      expect(sentBody()).not.toHaveProperty('updDtTm');
     });
 
     it('should read the single-key path when preserving creDtTm for network_map', async () => {
@@ -358,13 +362,17 @@ describe('ConfigProxyService', () => {
       expect(sentBody().creDtTm).toBe('stored-creation-time');
     });
 
-    it('should not read the stored record when a network map update supplies creDtTm', async () => {
+    it('reads the stored record and ignores a caller-supplied creDtTm for a network map update', async () => {
       mockAdminServiceClient.executeHttpRequest.mockResolvedValue({});
 
       await service.update('network_map', 'ignored-id', '2.0.0', { creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1');
 
       const methods = mockAdminServiceClient.executeHttpRequest.mock.calls.map((c) => c[0]);
-      expect(methods).toEqual(['PUT']);
+      // Issue #42: creDtTm is audit data taken from the stored record, so the
+      // store is always read and the caller-supplied value is dropped when the
+      // store has none — it is never sent back verbatim.
+      expect(methods).toEqual(['GET', 'PUT']);
+      expect(sentBody()).not.toHaveProperty('creDtTm');
     });
 
     it('rejects the update (503) when the preservation read fails, so creDtTm is not wiped', async () => {
@@ -383,7 +391,8 @@ describe('ConfigProxyService', () => {
 
     it('should still update when the record is confirmed absent (create-style upsert)', async () => {
       // A 404 from admin-service is a confirmed absent record, not a
-      // transient failure - the update proceeds without preservation.
+      // transient failure - the update proceeds and stamps a server-generated
+      // creDtTm (like create) so the upserted row is not stored without one.
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET'
           ? Promise.reject(new HttpException({ message: 'not found', statusCode: 404 }, 404))
@@ -392,17 +401,64 @@ describe('ConfigProxyService', () => {
 
       const result = await service.update('network_map', 'ignored-id', '2.0.0', { messages: [] }, 'token', 'tenant-1');
       expect(result).toEqual({ updated: true });
+      // The PUT carries a server-generated creation timestamp.
+      expect(sentBody().creDtTm).toEqual(expect.any(String));
+      expect(Number.isNaN(Date.parse(sentBody().creDtTm as string))).toBe(false);
     });
 
-    it('rethrows a deliberate 4xx preservation-read failure as-is (not a 503)', async () => {
-      // An expired session (401) or permission error (403) must surface as
-      // itself, not be masked as a 503 "please retry" that can never succeed.
+    it('rejects the update (503) when an existing record is present but unreadable', async () => {
+      // A 2xx with a non-record body means the row exists but its creDtTm is
+      // unreadable. A full-replace PUT would erase the stored creation
+      // timestamp, so the update fails closed (retryable 503) and no PUT is
+      // sent.
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({ updated: true }),
+      );
+
+      await expect(
+        service.update('rule', 'rule-1', '1.0.0', { name: 'x', creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1'),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(putCall()).toBeUndefined();
+    });
+
+    it('fails closed (surfaces 403) when the preservation read is forbidden', async () => {
+      // A full-replace PUT would wipe creDtTm, and we cannot read the stored
+      // value to preserve it. Every config writer role is a subset of the
+      // readers, so a genuine 403 here is anomalous — surface it rather than
+      // send a PUT that silently erases the creation timestamp.
       const forbidden = new HttpException({ message: 'forbidden', statusCode: 403 }, 403);
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.reject(forbidden) : Promise.resolve({ updated: true }),
       );
 
       await expect(service.update('network_map', 'ignored-id', '2.0.0', { messages: [] }, 'token', 'tenant-1')).rejects.toBe(forbidden);
+      const methods = mockAdminServiceClient.executeHttpRequest.mock.calls.map((c) => c[0]);
+      expect(methods).toEqual(['GET']);
+    });
+
+    it('does not send a forged creDtTm when the preservation read is forbidden', async () => {
+      const forbidden = new HttpException({ message: 'forbidden', statusCode: 403 }, 403);
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.reject(forbidden) : Promise.resolve({}),
+      );
+
+      await expect(
+        service.update('rule', 'rule-1', '1.0.0', { name: 'x', creDtTm: '2020-01-01T00:00:00.000Z' }, 'token', 'tenant-1'),
+      ).rejects.toBe(forbidden);
+      // No PUT was sent, so the caller-supplied creDtTm never reached the store.
+      const methods = mockAdminServiceClient.executeHttpRequest.mock.calls.map((c) => c[0]);
+      expect(methods).toEqual(['GET']);
+    });
+
+    it('rethrows a 401 preservation-read failure as-is (not a 503)', async () => {
+      // A stale/expired session is unrecoverable for this request and must
+      // surface as itself, not be masked as a retryable 503.
+      const unauthorized = new HttpException({ message: 'unauthorized', statusCode: 401 }, 401);
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.reject(unauthorized) : Promise.resolve({ updated: true }),
+      );
+
+      await expect(service.update('network_map', 'ignored-id', '2.0.0', { messages: [] }, 'token', 'tenant-1')).rejects.toBe(unauthorized);
       const methods = mockAdminServiceClient.executeHttpRequest.mock.calls.map((c) => c[0]);
       expect(methods).toEqual(['GET']);
     });
@@ -417,14 +473,24 @@ describe('ConfigProxyService', () => {
       expect(sentBody()).not.toHaveProperty('creDtTm');
     });
 
-    it('should ignore a non-object stored record when preserving creDtTm', async () => {
+    it('rejects the update (503) when the stored record is a non-object (unreadable)', async () => {
       mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
         method === 'GET' ? Promise.resolve('not-an-object') : Promise.resolve({}),
       );
 
-      await service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token');
+      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(ServiceUnavailableException);
+      expect(putCall()).toBeUndefined();
+    });
 
-      expect(sentBody()).not.toHaveProperty('creDtTm');
+    it('rejects the update (503) when the stored record is an array (unreadable)', async () => {
+      // An array is an object but not a record: it has no creDtTm to preserve,
+      // so a full-replace PUT would erase the stored timestamp.
+      mockAdminServiceClient.executeHttpRequest.mockImplementation((method: string) =>
+        method === 'GET' ? Promise.resolve([{ creDtTm: '2020-01-01T00:00:00.000Z' }]) : Promise.resolve({}),
+      );
+
+      await expect(service.update('rule', 'rule-1', '1.0.0', { name: 'updated' }, 'token')).rejects.toThrow(ServiceUnavailableException);
+      expect(putCall()).toBeUndefined();
     });
 
     it('rejects a rule update (503) when the preservation read fails, so creDtTm is not wiped', async () => {

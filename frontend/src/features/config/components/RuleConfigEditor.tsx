@@ -206,7 +206,7 @@ const RuleConfigEditor: React.FC<RuleConfigEditorProps> = ({ value, onChange, re
   }, [configType, parameters, exitConditions, bands, caseExpressions, caseAlternative, timeframes]);
 
   // Full payload preview including id, cfg, desc, config, tenantId (always present)
-  // creDtTm and updDtTm are auto-injected by the backend on create/update
+  // creDtTm is added by the backend on create (preserved on update); updDtTm is added by admin-service
   const fullPreviewJson = useMemo(() => {
     const payload: Record<string, unknown> = {};
     if (id) payload.id = id;

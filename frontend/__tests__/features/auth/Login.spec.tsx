@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Login } from "@/features/auth/pages/Login";
 import { useAuth } from "@/features/auth/contexts/AuthContext";
+import { AuthRequestError } from "@/features/auth/services/authApi";
 
 jest.mock("@/features/auth/contexts/AuthContext", () => ({
   useAuth: jest.fn(),
@@ -70,8 +71,47 @@ describe("Login page", () => {
     });
   });
 
-  it("navigates on successful login", async () => {
-    const loginFn = jest.fn().mockResolvedValue(true);
+  it("shows a rate-limit message (not the connection error) for a 429", async () => {
+    const loginFn = jest.fn().mockRejectedValue(new AuthRequestError(429, "Too many attempts"));
+    renderLogin(loginFn);
+
+    const emailInputs = screen.getAllByLabelText("Email Address");
+    const passwordInputs = screen.getAllByLabelText("Password");
+    fireEvent.change(emailInputs[0], { target: { value: "test@example.com" } });
+    fireEvent.change(passwordInputs[0], { target: { value: "password123" } });
+
+    const form = screen.getByText("Login").closest("form")!;
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(screen.getByText("Too many attempts")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Login failed. Please check your connection and try again."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses a friendly rate-limit message when the 429 carries no server message", async () => {
+    // No server message -> AuthRequestError falls back to "HTTP error! status: 429";
+    // the UI must still show a rate-limit explanation, not that raw string.
+    const loginFn = jest.fn().mockRejectedValue(new AuthRequestError(429));
+    renderLogin(loginFn);
+
+    const emailInputs = screen.getAllByLabelText("Email Address");
+    const passwordInputs = screen.getAllByLabelText("Password");
+    fireEvent.change(emailInputs[0], { target: { value: "test@example.com" } });
+    fireEvent.change(passwordInputs[0], { target: { value: "password123" } });
+
+    const form = screen.getByText("Login").closest("form")!;
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(screen.getByText("Too many attempts. Please try again shortly.")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("HTTP error! status: 429")).not.toBeInTheDocument();
+  });
+
+  it("navigates on successful login", async () => {    const loginFn = jest.fn().mockResolvedValue(true);
     const token = Buffer.from(JSON.stringify({ sub: "user1" })).toString("base64url");
     localStorage.setItem("authToken", `header.${token}.sig`);
 
@@ -94,8 +134,8 @@ describe("Login page", () => {
     });
   });
 
-  it("shows error on login exception with unauthorized", async () => {
-    const loginFn = jest.fn().mockRejectedValue(new Error("Unauthorized"));
+  it("shows the invalid-credentials message for a 401 (status-based, not message text)", async () => {
+    const loginFn = jest.fn().mockRejectedValue(new AuthRequestError(401, "Unauthorized"));
     renderLogin(loginFn);
 
     const emailInputs = screen.getAllByLabelText("Email Address");
@@ -205,8 +245,8 @@ describe("Login page", () => {
     expect(loginFn).toHaveBeenCalledTimes(1);
   });
 
-  it("shows invalid credentials error on error with invalid credentials message", async () => {
-    const loginFn = jest.fn().mockRejectedValue(new Error("invalid credentials"));
+  it("shows the invalid-credentials message for a 403", async () => {
+    const loginFn = jest.fn().mockRejectedValue(new AuthRequestError(403, "Forbidden"));
     renderLogin(loginFn);
 
     const emailInputs = screen.getAllByLabelText("Email Address");
@@ -217,9 +257,6 @@ describe("Login page", () => {
     const form = screen.getByText("Login").closest("form")!;
     fireEvent.submit(form);
 
-    // With || operator: includes('unauthorized') returns false,
-    // includes('invalid credentials') returns true, so it shows
-    // "Invalid credentials" error.
     await waitFor(() => {
       expect(screen.getByText("Invalid credentials. Please try again.")).toBeInTheDocument();
     });
